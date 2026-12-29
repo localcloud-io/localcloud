@@ -47,7 +47,15 @@ jobs:
           check-latest: true
       # plugin-registry is a tool of the root module (go.mod's tool
       # directive), so its version is the one go.mod pins.
+      #
+      # The build verifies the index it replaces before pushing. That index
+      # is this workflow's, not localcloud-io/plugin-registry's (the tool's
+      # default), so -identity is internal/packs.IndexWorkflow: keep the two
+      # the same.
       - name: Build, push and sign
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: go tool plugin-registry index build -namespace=localcloud-io -catalog=catalog.yaml -push
+          IDENTITY: ^https://github\.com/localcloud-io/localcloud/\.github/workflows/index\.yml@refs/heads/main$
+        run: >-
+          go tool plugin-registry index build -namespace=localcloud-io
+          -catalog=catalog.yaml -identity="$IDENTITY" -push

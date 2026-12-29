@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/blairham/cluster-providers v0.11.0
-	github.com/blairham/plugin-registry v0.8.0
+	github.com/blairham/plugin-registry v0.9.0
 	github.com/blairham/stack-spec v0.4.0
 	github.com/hashicorp/cli v1.1.7
 	github.com/localcloud-io/localcloud/pack v0.0.0-20261229034439-5ea2914ae8bd

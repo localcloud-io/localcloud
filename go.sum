@@ -83,8 +83,8 @@ github.com/blairham/cluster-providers v0.11.0 h1:rWwc5JmeK/g/7FLzlbVvvuI+c3So6UI
 github.com/blairham/cluster-providers v0.11.0/go.mod h1:z/hVSFVrSHPgDnDkYuVm3/CEIntl23JoKq9v4OBAzK0=
 github.com/blairham/cluster-providers/plugin v0.3.0 h1:XrqAFwIvdsFAaSfFtiUFdsY+GFvUlohPSIdpigtgN88=
 github.com/blairham/cluster-providers/plugin v0.3.0/go.mod h1:G7nOJLTG8MBIz94Hw8iaPnC/pGF5kzy6ajcdXWDNQP0=
-github.com/blairham/plugin-registry v0.8.0 h1:1nz1AWiyrrBqeznRZhM3h2CS0TsyuMER1LIF82IbG0Q=
-github.com/blairham/plugin-registry v0.8.0/go.mod h1:xPUQWfMaa52oDuMQU3VxshkFVyhJHHGCbARS0V/wHRo=
+github.com/blairham/plugin-registry v0.9.0 h1:Sfje7JP8lLTyqNl9+J0NB0eJIpDPPy9jLYnYNYm4xUA=
+github.com/blairham/plugin-registry v0.9.0/go.mod h1:xPUQWfMaa52oDuMQU3VxshkFVyhJHHGCbARS0V/wHRo=
 github.com/blairham/stack-spec v0.4.0 h1:Gk6jxGRwbykbnC8hVb30IyNaNWqXTP/VysFQTQsKAuk=
 github.com/blairham/stack-spec v0.4.0/go.mod h1:eU7BOWUszGbzXsbZhN/t8PQCkfqdFJ5q1ybkuUAf8Is=
 github.com/bufbuild/protocompile v0.14.1 h1:iA73zAf/fyljNjQKwYzUHD6AD4R8KMasmwa/FBatYVw=

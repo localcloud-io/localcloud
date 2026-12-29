@@ -4,8 +4,8 @@ github.com/BurntSushi/toml v1.4.0 h1:kuoIxZQy2WRRk1pttg9asf+WVv6tWQuBNVmK8+nqPr0
 github.com/BurntSushi/toml v1.4.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
 github.com/blairham/cluster-providers v0.6.0 h1:e/wS212k3MpNyF3i+En9OEbLbUiGIOsD2aNtCay/39s=
 github.com/blairham/cluster-providers v0.6.0/go.mod h1:+rXwtNEY5xbCBuuvpkK8S7UNDIKy1IlQtYq4QDeuHuk=
-github.com/blairham/cluster-providers/plugin v0.2.1-0.20261229023815-50b66fedec35 h1:TohUy7DZ6sJIEQBkBzDIzE1ZonUvQB5hKHc48GNWSJc=
-github.com/blairham/cluster-providers/plugin v0.2.1-0.20261229023815-50b66fedec35/go.mod h1:G7nOJLTG8MBIz94Hw8iaPnC/pGF5kzy6ajcdXWDNQP0=
+github.com/blairham/cluster-providers/plugin v0.3.0 h1:XrqAFwIvdsFAaSfFtiUFdsY+GFvUlohPSIdpigtgN88=
+github.com/blairham/cluster-providers/plugin v0.3.0/go.mod h1:G7nOJLTG8MBIz94Hw8iaPnC/pGF5kzy6ajcdXWDNQP0=
 github.com/blairham/plugin-registry v0.8.0 h1:1nz1AWiyrrBqeznRZhM3h2CS0TsyuMER1LIF82IbG0Q=
 github.com/blairham/plugin-registry v0.8.0/go.mod h1:xPUQWfMaa52oDuMQU3VxshkFVyhJHHGCbARS0V/wHRo=
 github.com/blairham/stack-spec v0.4.0 h1:Gk6jxGRwbykbnC8hVb30IyNaNWqXTP/VysFQTQsKAuk=

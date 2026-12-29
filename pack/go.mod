@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/blairham/cluster-providers v0.6.0
-	github.com/blairham/cluster-providers/plugin v0.2.1-0.20261229023815-50b66fedec35
+	github.com/blairham/cluster-providers/plugin v0.3.0
 	github.com/blairham/plugin-registry v0.8.0
 	github.com/blairham/stack-spec v0.4.0
 	github.com/hashicorp/go-plugin v1.8.0

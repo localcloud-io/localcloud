@@ -40,6 +40,9 @@ type Config struct {
 	Pack pack.Pack
 	// Session is the session it installs on. The caller owns it and closes it.
 	Session cluster.Session
+	// Options are passed in every Install the suite makes, such as the image
+	// a pack's own CI built to run.
+	Options map[string]string
 	// Cloud is the cloud the pack must say it serves.
 	Cloud string
 	// Timeout bounds each check; zero is five minutes.
@@ -154,6 +157,12 @@ func (r *run) do(ctx context.Context, c check) error {
 	return c.fn(r, ctx)
 }
 
+// request is an Install request for services (none: the defaults), with
+// the run's options.
+func (r *run) request(services ...string) pack.Request {
+	return pack.Request{Services: services, Options: r.cfg.Options}
+}
+
 var serviceName = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
 
 func (r *run) checkInfo(ctx context.Context) error {
@@ -220,7 +229,7 @@ func (r *run) checkAccessRefused(ctx context.Context) error {
 }
 
 func (r *run) checkInstallUnknown(ctx context.Context) error {
-	if _, err := r.cfg.Pack.Install(ctx, r.cfg.Session, pack.Request{Services: []string{Unknown}}); err == nil {
+	if _, err := r.cfg.Pack.Install(ctx, r.cfg.Session, r.request(Unknown)); err == nil {
 		return fmt.Errorf("Install of service %q succeeded", Unknown)
 	}
 	return r.checkStatusEmpty(ctx)
@@ -252,7 +261,7 @@ func (r *run) installed(ctx context.Context, got pack.Status, want []string) err
 }
 
 func (r *run) checkInstallDefaults(ctx context.Context) error {
-	st, err := r.cfg.Pack.Install(ctx, r.cfg.Session, pack.Request{})
+	st, err := r.cfg.Pack.Install(ctx, r.cfg.Session, r.request())
 	if err != nil {
 		return fmt.Errorf("Install of the defaults: %w", err)
 	}
@@ -260,7 +269,7 @@ func (r *run) checkInstallDefaults(ctx context.Context) error {
 }
 
 func (r *run) checkInstallAgain(ctx context.Context) error {
-	st, err := r.cfg.Pack.Install(ctx, r.cfg.Session, pack.Request{})
+	st, err := r.cfg.Pack.Install(ctx, r.cfg.Session, r.request())
 	if err != nil {
 		return fmt.Errorf("a second Install of the defaults: %w", err)
 	}
@@ -324,7 +333,7 @@ func (r *run) checkConverge(ctx context.Context) error {
 		return errors.New("Info lists no services")
 	}
 	last := r.info.Services[len(r.info.Services)-1].Name
-	st, err := r.cfg.Pack.Install(ctx, r.cfg.Session, pack.Request{Services: []string{last}})
+	st, err := r.cfg.Pack.Install(ctx, r.cfg.Session, r.request(last))
 	if err != nil {
 		return fmt.Errorf("Install of %s alone: %w", last, err)
 	}

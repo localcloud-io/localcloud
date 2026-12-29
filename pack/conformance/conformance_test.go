@@ -123,6 +123,35 @@ func TestACleanPackHasNoFailures(t *testing.T) {
 	}
 }
 
+// recorder is a pack that remembers the options of every Install.
+type recorder struct {
+	pack.Pack
+	options []map[string]string
+}
+
+func (r *recorder) Install(ctx context.Context, s cluster.Session, req pack.Request) (pack.Status, error) {
+	r.options = append(r.options, req.Options)
+	return r.Pack.Install(ctx, s, req)
+}
+
+func TestEveryInstallCarriesTheRunsOptions(t *testing.T) {
+	rec := &recorder{Pack: inProcess(t, "")}
+	opts := map[string]string{"image": "built-here:dev"}
+	if failed := conformance.Check(t.Context(), conformance.Config{
+		Cloud: example.Cloud, Pack: rec, Session: fakeSession{name: "options"}, Options: opts,
+	}); len(failed) != 0 {
+		t.Fatalf("failures: %v", failed)
+	}
+	if len(rec.options) < 4 {
+		t.Fatalf("%d installs recorded, want at least 4", len(rec.options))
+	}
+	for i, o := range rec.options {
+		if o["image"] != "built-here:dev" {
+			t.Errorf("install %d had options %v", i, o)
+		}
+	}
+}
+
 func TestCheckRefusesAnUnusableConfig(t *testing.T) {
 	for name, cfg := range map[string]conformance.Config{
 		"no pack":    {Cloud: example.Cloud, Session: fakeSession{}},

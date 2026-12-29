@@ -24,10 +24,11 @@ each cloud's behavior in a pack that releases on its own and is held to one cont
 
 ## What works
 
-Pre-release. This repository is the skeleton: `localcloud version`. Next to land, in order:
+Pre-release.
 
-- the `pack` contract module and its conformance suite;
-- the CLI: `start`, `stop`, `status`, `logs`, `reset`, `env`, `services`, `enable`, `disable`, plus
+- **The pack contract** ([`pack/`](pack/README.md)): the `Pack` interface, one plugin family per cloud, the gRPC
+  wire protocol, and a conformance suite that runs in process and dialed and is proven against nine broken packs.
+- Next: the CLI: `start`, `stop`, `status`, `logs`, `reset`, `env`, `services`, `enable`, `disable`, plus
   `localaws` as an alias for the AWS pack.
 
 ## Quick start
@@ -50,7 +51,7 @@ Start with [docs/README.md](docs/README.md).
 ### Known gaps
 
 - No commands beyond `version` yet.
-- No pack contract yet.
+- The contract is v0 until a second cloud's pack passes conformance.
 
 ## Tests
 

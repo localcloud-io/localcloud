@@ -25,4 +25,9 @@ concurrency:
 jobs:
   ci:
     name: CI
-    uses: blairham/.github/.github/workflows/go-ci.yml@10eff65943f5075034d18027d0ee45f82596aa44 # v0.0.10
+    uses: blairham/.github/.github/workflows/go-ci.yml@5fc3beb38c4f5f30199f922741414a215a27fe8f # v0.0.12
+    with:
+      # The repository holds two Go modules (go.work); `go build ./...` at
+      # the root reaches only the main one.
+      build-command: make build
+      test-command: make test

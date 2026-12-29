@@ -18,7 +18,13 @@
   ],
   "packages": {
     ".": {
-      "include-component-in-tag": false
+      "include-component-in-tag": false,
+      "exclude-paths": ["pack"]
+    },
+    "pack": {
+      "component": "pack",
+      "include-component-in-tag": true,
+      "tag-separator": "/"
     }
   }
 }

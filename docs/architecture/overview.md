@@ -13,7 +13,8 @@ localcloud (CLI) ──► cluster-providers runtime ──► kind | docker | e
 - **A pack** owns a cloud: which services exist, how they run on a session, how they are reset, and what
   endpoints and credentials a client needs. It is a plugin binary speaking the `pack` protocol, so packs release
   on their own and the CLI carries no cloud SDK.
-- **The contract** (`pack/`, from the next release) is a Go interface, its gRPC wire form, and a conformance
-  suite every pack runs against itself.
+- **The contract** ([`pack/`](../../pack/README.md)) is a Go interface, its gRPC wire form, and a conformance
+  suite every pack runs against itself. A call that needs the session lends it to the pack on the plugin
+  connection's broker for that call alone.
 
 State lives under the XDG directories. `~/.kube/config` and the current docker context are never touched.

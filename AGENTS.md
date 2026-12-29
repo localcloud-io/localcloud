@@ -26,8 +26,20 @@ go test ./cmd/localcloud -run TestRun -v
 ## Layout
 
 ```
-cmd/localcloud/   the CLI
+cmd/localcloud/      the CLI
+pack/                its own module (github.com/localcloud-io/localcloud/pack, tags pack/vX.Y.Z):
+  pack.go            the Pack interface, Info/Request/Status/Access, Family(cloud), Address
+  plugin.go serve.go the go-plugin adapter, Serve (a pack's main) and Dial (the host's side)
+  proto/ packv0/     the gRPC definition and its generated code (pack/README.md says how to regenerate)
+  conformance/       the suite every pack runs against itself, in process and dialed
+  internal/example/  the suite's own example pack and its fault variants
+go.work              joins the two modules; Makefile targets loop over them
 ```
+
+- **The suite proves itself.** Every check has a fault variant of the example pack that must fail it
+  (`TestEveryFaultFailsItsCheck`), in both modes. A new check comes with a new fault.
+- The session crosses the wire through cluster-providers' `plugin/session` (lent on the plugin connection's
+  broker for one call), so a pack never gets a kubeconfig file or a docker context of its own.
 
 ## Conventions
 

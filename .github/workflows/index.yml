@@ -1,0 +1,53 @@
+name: Index
+
+# Rebuilds localcloud's plugin index, ghcr.io/localcloud-io/registry-index:latest,
+# from catalog.yaml and the packs published under localcloud-io, and signs it
+# keyless. localcloud verifies that signature against this workflow on main
+# (internal/packs.IndexWorkflow), so the index must only ever be pushed from
+# here.
+#
+# A pack's publish-plugin.yml triggers it (repository_dispatch,
+# plugin-released) after each release; the schedule is the backstop for a
+# trigger that failed, and a push that changes catalog.yaml (a yank, a
+# deprecation, a new pack) rebuilds it at once. A version whose digest
+# changed since the last index fails the build: somebody re-pushed a
+# published version.
+on:
+  push:
+    branches: [main]
+    paths: [catalog.yaml]
+  repository_dispatch:
+    types: [plugin-released]
+  schedule:
+    - cron: '41 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: index
+  cancel-in-progress: false
+
+jobs:
+  index:
+    name: Build, push and sign the index
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # push registry-index
+      id-token: write # keyless signing, as this workflow
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      # plugin-registry is a tool of the root module (go.mod's tool
+      # directive), so its version is the one go.mod pins.
+      - name: Build, push and sign
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: go tool plugin-registry index build -namespace=localcloud-io -catalog=catalog.yaml -push

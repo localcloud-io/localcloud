@@ -31,3 +31,34 @@ jobs:
       # the root reaches only the main one.
       build-command: make build
       test-command: make test
+
+  # localcloud, as localaws, runs the AWS pack and gateway image built from
+  # localcloud-aws's main on the runner's Docker daemon, and the AWS CLI
+  # uses it (test/e2e/aws.sh). The pack is a dev override, so this proves
+  # the CLI against the pack's source, not a release.
+  e2e:
+    name: E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: localcloud-io/localcloud-aws
+          path: localcloud-aws
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build localcloud, the AWS pack and the gateway image
+        run: |
+          set -euo pipefail
+          go build -o "$RUNNER_TEMP/localcloud" ./cmd/localcloud
+          # Outside this repository's go.work: localcloud-aws builds against
+          # the pack module version its own go.mod requires.
+          (cd localcloud-aws && GOWORK=off go build -o "$RUNNER_TEMP/pack" ./cmd/pack)
+          docker build -q -t localcloud-aws:e2e localcloud-aws
+      - name: E2E
+        run: test/e2e/aws.sh "$RUNNER_TEMP/localcloud" "$RUNNER_TEMP/pack" localcloud-aws:e2e

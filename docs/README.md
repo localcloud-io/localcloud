@@ -4,13 +4,13 @@
 
 | Doc | What it covers |
 |---|---|
-| [getting-started.md](getting-started.md) | **Start here.** Install localcloud and run it |
+| [getting-started.md](getting-started.md) | **Start here.** Install localcloud, start AWS, use it from the AWS CLI, change what runs, stop |
 
 ## Reference
 
 | Doc | What it covers |
 |---|---|
-| [reference/cli.md](reference/cli.md) | Every command, flag and environment variable |
+| [reference/cli.md](reference/cli.md) | Every command, flag, configuration key and environment variable, and localaws's old configuration |
 
 ## Design
 

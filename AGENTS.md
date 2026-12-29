@@ -12,7 +12,11 @@ CLI is `localcloud`; `localaws` is the same binary, aliased to the AWS pack. AWS
 - Module path: `github.com/localcloud-io/localcloud`, Go 1.27 (pinned in `.tool-versions`; move it and
   `go.mod`'s `go` directive together).
 - **No cloud in the core.** Nothing in this repository names a cloud's services, SDKs or credentials; that
-  belongs in a pack.
+  belongs in a pack. The one exception is `cmd/localcloud/alias.go`: command aliases, well-known ports and an
+  alias's old configuration.
+- Packs come only from the registry host (`internal/packs`): signed by a `localcloud-io` repository's
+  `publish-plugin.yml` at a tag, indexed by this repository's `index.yml` on main. A local build runs only as a
+  dev override (`localcloud plugin dev link`), never through a back door.
 - The CLI never writes `~/.kube/config` and never changes the current kube or docker context.
 
 ## Quick reference
@@ -26,7 +30,15 @@ go test ./cmd/localcloud -run TestRun -v
 ## Layout
 
 ```
-cmd/localcloud/      the CLI
+cmd/localcloud/      the CLI: main.go (dispatch, usage), commands.go, cloud.go (picking the cloud, settings,
+                     ports), hostcmds.go (init, update, plugin: plugin-registry's hostcmd), alias.go (the only
+                     file that names a cloud: the localaws alias, aws's ports, localaws's old configuration)
+internal/config/     localcloud.yaml, the user file, LOCALCLOUD_*
+internal/runtime/    kind and docker sessions through cluster-providers; state.json
+internal/packs/      the plugin-registry host: families, requirements, signer and index trust; launching packs
+internal/logs/       workloads' logs, found by localcloud's owner label
+catalog.yaml         the hand-kept part of the plugin index; .github/workflows/index.yml builds and signs it
+test/e2e/aws.sh      the CLI against a real AWS pack and gateway on docker (CI's E2E job)
 pack/                its own module (github.com/localcloud-io/localcloud/pack, tags pack/vX.Y.Z):
   pack.go            the Pack interface, Info/Request/Status/Access, Family(cloud), Address
   plugin.go serve.go the go-plugin adapter, Serve (a pack's main) and Dial (the host's side)
@@ -56,7 +68,11 @@ go.work              joins the two modules; Makefile targets loop over them
 ## CI/CD
 
 - `ci.yml` calls `blairham/.github`'s `go-ci.yml` (Pre-commit, Build and test, Fuzz); its checks report as
-  `CI / <job>`.
+  `CI / <job>`. Its own `E2E` job builds the AWS pack and gateway image from localcloud-aws's main and runs
+  `test/e2e/aws.sh` on the runner's docker.
+- `index.yml` rebuilds and signs `ghcr.io/localcloud-io/registry-index` from `catalog.yaml` on a catalog change,
+  a pack's `plugin-released` dispatch, and every six hours. `go tool plugin-registry` (go.mod's tool directive)
+  is the version it runs.
 - `pr-title.yml` requires a Conventional Commit title: it is the changelog entry and the bump.
 - Releases are release-please's (`release-please.yml`): merging its release pull request tags and calls
   `release.yml`, which runs `go-release.yml` with GoReleaser (`.goreleaser.yaml`). The first release is

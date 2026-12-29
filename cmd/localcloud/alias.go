@@ -30,9 +30,15 @@ const aws = "aws"
 
 // wellKnown are the clouds whose pack listens on a well-known port: the
 // host port clients use, and the node port localcloud maps it to on kind.
-// A pack takes them as its "port" and "node-port" options.
-var wellKnown = map[string]struct{ port, nodePort int }{
-	aws: {port: 4566, nodePort: 30566},
+// A pack takes them as its "port" and "node-port" options. engineHost and
+// engineNode are the default pool a pack's engines are reached through
+// from this machine on kind (the AWS gateway's -engines-host-ports and
+// -engines-node-ports defaults).
+var wellKnown = map[string]struct {
+	engineHost, engineNode string
+	port, nodePort         int
+}{
+	aws: {port: 4566, nodePort: 30566, engineHost: "4510-4559", engineNode: "30510-30559"},
 }
 
 // legacy is the configuration localaws read before it became localcloud's

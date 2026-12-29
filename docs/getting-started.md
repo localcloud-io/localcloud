@@ -34,7 +34,9 @@ aws is running 14 services on kind cluster localcloud at http://localhost:4566
 point its tools at it: eval "$(localaws env)"
 ```
 
-The first start makes a one-node kind cluster named `localcloud`, with port 4566 on this machine mapped into it.
+The first start makes a one-node kind cluster named `localcloud`, with port 4566 on this machine mapped into it,
+and ports 4510-4559 kept for real database, cache and Kafka engines (`localaws start -engines`; see
+[Engines](reference/cli.md#engines), and its warning for the docker runtime).
 It then fetches the AWS pack (the signed plugin `localcloud-io/cloud/aws/pack`, verified and pinned in
 `~/.config/localcloud/localcloud.lock`), and the pack runs the AWS gateway in the cluster. Your kubeconfig is
 not touched, and your current kube and docker contexts stay where they were.

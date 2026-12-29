@@ -48,6 +48,12 @@ func (a *app) start(ctx context.Context, args []string) error {
 	port := fs.Int("port", 0, "the port on this machine clients use (default: the cloud's well-known port)")
 	sets := setFlags{}
 	fs.Var(sets, "set", "a pack option, key=value (repeatable)")
+	engines := fs.Bool("engines", false,
+		"run the pack's real engines (on docker: mounts the Docker socket, root-equivalent on the Docker host)")
+	hostPorts := fs.String("engines-host-ports", "",
+		"the engines' host port pool on kind, such as 4510-4559, or none (mapped when localcloud makes the cluster)")
+	nodePorts := fs.String("engines-node-ports", "",
+		"the node ports the host pool maps to one for one, such as 30510-30559, or none")
 	rest, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -73,18 +79,41 @@ func (a *app) start(ctx context.Context, args []string) error {
 			s.Services = config.SplitList(*services)
 		case "port":
 			s.Port = *port
+		case "engines":
+			s.Engines = *engines
+		case "engines-host-ports":
+			s.EnginesHostPorts = *hostPorts
+		case "engines-node-ports":
+			s.EnginesNodePorts = *nodePorts
 		}
 	})
 	maps.Copy(s.Options, sets)
 	if verr := s.Validate(); verr != nil {
 		return usagef("%v", verr)
 	}
+	addonList, plugins := c.loaded.Addons(), c.loaded.Plugins()
+	if len(addonList) > 0 && s.Runtime != config.RuntimeKind {
+		return usagef("%s lists add-ons, which need a Kubernetes cluster: runtime kind", config.ProjectFile)
+	}
+	if aerr := config.CheckAddons(addonList, plugins); aerr != nil {
+		return aerr
+	}
+	opts, err := options(c.cloud, s)
+	if err != nil {
+		return usagef("%v", err)
+	}
 	if prev, ok := c.state.Clouds[c.cloud]; ok && (prev.Runtime != s.Runtime || prev.Cluster != clusterOf(s)) {
 		return fmt.Errorf("%s already runs on %s: run `%s stop` first", c.cloud, prev.Target, a.stopCmd(c.cloud))
 	}
 	t := runtime.Target{Runtime: s.Runtime, Cluster: clusterOf(s)}
+	var pool *config.Pool
 	if s.Runtime == config.RuntimeKind {
-		t.Ports = a.ports(c, s)
+		if t.Ports, err = a.ports(c, s); err != nil {
+			return usagef("%v", err)
+		}
+		if pool, err = enginePool(c.cloud, s); err != nil {
+			return usagef("%v", err)
+		}
 	}
 	say(a.stderr, "%s: starting %s on %s", a.name, c.cloud, t)
 	sess, created, err := a.sessions.Open(ctx, t, true)
@@ -92,28 +121,128 @@ func (a *app) start(ctx context.Context, args []string) error {
 		return err
 	}
 	defer sess.Close() //nolint:errcheck // the command's result is what matters
-	rec := runtime.Record{Target: t, Options: options(c.cloud, s), Pack: s.Pack, CreatedCluster: created}
-	// Whether localcloud made the cluster is the cluster's, whichever cloud
-	// started first.
+	rec := runtime.Record{Target: t, Options: opts, Pack: s.Pack, CreatedCluster: created}
+	if created {
+		rec.EnginePool = poolString(pool)
+	}
+	// Whether localcloud made the cluster, and the pool it was made with,
+	// are the cluster's, whichever cloud started first.
 	for _, prev := range c.state.Clouds {
 		if prev.Runtime == t.Runtime && prev.Cluster == t.Cluster {
 			rec.CreatedCluster = rec.CreatedCluster || prev.CreatedCluster
+			rec.EnginePool = or(rec.EnginePool, prev.EnginePool)
 		}
 	}
+	if !created && s.Engines && t.Runtime == config.RuntimeKind && rec.EnginePool != poolString(pool) {
+		say(a.stderr, "%s: %s", a.name, poolNotice(t, rec.EnginePool))
+	}
+	rec.Addons, rec.Plugins = recordAddons(c.state.Clouds[c.cloud], addonList, plugins)
 	// Recorded before the install, so stop cleans up after a failed one.
 	c.state.Clouds[c.cloud] = rec
 	if err := c.state.Save(); err != nil {
 		return err
 	}
-	return a.withPack(ctx, c, func(p pack.Pack) error {
+	err = a.withPack(ctx, c, func(p pack.Pack) error {
 		st, err := p.Install(ctx, sess, pack.Request{Services: s.Services, Options: rec.Options})
 		if err != nil {
 			return err
 		}
 		say(a.stdout, "%s is running %d services on %s at %s", c.cloud, len(st.Services), t, endpoint(st))
-		say(a.stdout, "point its tools at it: eval \"$(%s)\"", a.cmdLine("env", c.cloud))
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	if len(addonList) > 0 {
+		if err := a.installAddons(ctx, c, s, sess, addonList, plugins); err != nil {
+			return err
+		}
+	}
+	say(a.stdout, "point its tools at it: eval \"$(%s)\"", a.cmdLine("env", c.cloud))
+	return nil
+}
+
+// installAddons installs the configuration's add-ons after the pack.
+func (a *app) installAddons(
+	ctx context.Context,
+	c *cmdCtx,
+	s config.Settings,
+	sess cluster.Session,
+	list []config.Addon,
+	plugins map[string]string,
+) error {
+	inst, err := a.addons(c.loaded, map[string]string{c.cloud: s.Pack}, plugins)
+	if err != nil {
+		return err
+	}
+	defer inst.Close()
+	names := addonNames(list)
+	say(a.stderr, "%s: installing add-ons %s", a.name, strings.Join(names, ", "))
+	if err := inst.Install(ctx, sess, list); err != nil {
+		return err
+	}
+	say(a.stdout, "add-ons installed: %s", strings.Join(names, ", "))
+	return nil
+}
+
+// recordAddons are the add-ons and plugin constraints a start records: the
+// ones it installs, after any an earlier start installed that the
+// configuration no longer lists, so stop -v still removes them.
+func recordAddons(
+	prev runtime.Record,
+	list []config.Addon,
+	plugins map[string]string,
+) ([]config.Addon, map[string]string) {
+	var out []config.Addon
+	pins := map[string]string{}
+	for _, ad := range prev.Addons {
+		if !slices.ContainsFunc(list, func(b config.Addon) bool { return b.Name == ad.Name }) {
+			out = append(out, ad)
+			if v, ok := prev.Plugins[ad.Name]; ok {
+				pins[ad.Name] = v
+			}
+		}
+	}
+	for _, ad := range list {
+		out = append(out, ad)
+		pins[ad.Name] = plugins[ad.Name]
+	}
+	if len(pins) == 0 {
+		pins = nil
+	}
+	return out, pins
+}
+
+// poolString is a pool as a record keeps it.
+func poolString(p *config.Pool) string {
+	if p == nil {
+		return config.NoPool
+	}
+	return p.String()
+}
+
+// poolNotice says what a kind cluster maps for engines when it is not the
+// pool the settings ask for: kind cannot add ports to a cluster.
+func poolNotice(t runtime.Target, recorded string) string {
+	switch recorded {
+	case "":
+		return fmt.Sprintf("%s existed before localcloud started it, so its engine port pool is unknown: kind "+
+			"cannot add ports to a cluster, so delete it and start again to map the pool", t)
+	case config.NoPool:
+		return fmt.Sprintf("%s was made with no engine port pool: kind cannot add ports to a cluster, so engines "+
+			"are reached in the cluster only (delete it and start again to map the pool)", t)
+	}
+	return fmt.Sprintf("%s keeps the engine port pool it was made with (%s): kind cannot add ports to a cluster, "+
+		"so delete it and start again to map another", t, poolLine(recorded))
+}
+
+// poolLine is a recorded pool for people: "host 4510-4559 -> node 30510-30559".
+func poolLine(recorded string) string {
+	host, node, ok := strings.Cut(recorded, ":")
+	if !ok {
+		return recorded
+	}
+	return "host " + host + " -> node " + node
 }
 
 // cmdLine is how the user runs verb for cloud with this command name.
@@ -129,6 +258,7 @@ func (a *app) stopCmd(cloud string) string { return a.cmdLine("stop", cloud) }
 func (a *app) stop(ctx context.Context, args []string) error {
 	fs := a.flags("stop")
 	keep := fs.Bool("keep-cluster", false, "keep the kind cluster even when localcloud made it")
+	withAddons := fs.Bool("v", false, "also uninstall the add-ons start installed, and their state with them")
 	rest, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -151,6 +281,12 @@ func (a *app) stop(ctx context.Context, args []string) error {
 	case err != nil:
 		return err
 	default:
+		if *withAddons {
+			if err := a.uninstallAddons(ctx, c, sess, r); err != nil {
+				_ = sess.Close() //nolint:errcheck // the uninstall's result is what matters
+				return err
+			}
+		}
 		if err := a.uninstall(ctx, c, sess, r, recorded, *keep); err != nil {
 			return err
 		}
@@ -159,6 +295,30 @@ func (a *app) stop(ctx context.Context, args []string) error {
 		delete(c.state.Clouds, c.cloud)
 		return c.state.Save()
 	}
+	return nil
+}
+
+// uninstallAddons is stop -v's: the add-ons start recorded, last first,
+// before the pack, unless another cloud still runs on the cluster.
+func (a *app) uninstallAddons(ctx context.Context, c *cmdCtx, sess cluster.Session, r runtime.Record) error {
+	if len(r.Addons) == 0 {
+		return nil
+	}
+	if c.state.Shares(c.cloud, r.Target) {
+		say(a.stderr, "%s: kept the add-ons: another cloud runs on %s", a.name, r.Target)
+		return nil
+	}
+	plugins := c.loaded.Plugins()
+	maps.Copy(plugins, r.Plugins)
+	inst, err := a.addons(c.loaded, map[string]string{c.cloud: r.Pack}, plugins)
+	if err != nil {
+		return err
+	}
+	defer inst.Close()
+	if err := inst.Uninstall(ctx, sess, r.Addons); err != nil {
+		return err
+	}
+	say(a.stdout, "add-ons uninstalled: %s", strings.Join(addonNames(r.Addons), ", "))
 	return nil
 }
 
@@ -215,11 +375,16 @@ func (a *app) status(ctx context.Context, args []string) error {
 			enc := json.NewEncoder(a.stdout)
 			enc.SetIndent("", "  ")
 			return enc.Encode(struct {
-				Cloud   string `json:"cloud"`
-				Runtime string `json:"runtime"`
-				Cluster string `json:"cluster,omitempty"`
+				Cloud      string `json:"cloud"`
+				Runtime    string `json:"runtime"`
+				Cluster    string `json:"cluster,omitempty"`
+				EnginePool string `json:"enginePool,omitempty"`
 				pack.Status
-			}{Status: st, Cloud: c.cloud, Runtime: r.Runtime, Cluster: r.Cluster})
+				Addons []string `json:"addons,omitempty"`
+			}{
+				Status: st, Cloud: c.cloud, Runtime: r.Runtime, Cluster: r.Cluster,
+				EnginePool: r.EnginePool, Addons: addonNames(r.Addons),
+			})
 		}
 		if len(st.Services) == 0 {
 			say(a.stdout, "%s is not running on %s", c.cloud, r.Target)
@@ -231,8 +396,37 @@ func (a *app) status(ctx context.Context, args []string) error {
 		for _, s := range st.Services {
 			say(tw, "%s\t%t\t%s\t%s", s.Name, s.Ready, s.Endpoint, s.Message)
 		}
-		return tw.Flush()
+		if err := tw.Flush(); err != nil {
+			return err
+		}
+		if r.Runtime == config.RuntimeKind {
+			say(a.stdout, "engine ports: %s", enginePoolStatus(r))
+		}
+		if names := addonNames(r.Addons); len(names) > 0 {
+			say(a.stdout, "add-ons: %s", strings.Join(names, ", "))
+		}
+		return nil
 	})
+}
+
+// enginePoolStatus is status's line on the pool a kind cluster maps.
+func enginePoolStatus(r runtime.Record) string {
+	switch r.EnginePool {
+	case "":
+		return "unknown: localcloud did not make " + r.String() +
+			" (kind cannot add ports to a cluster that exists; delete it and start again to map the pool)"
+	case config.NoPool:
+		return "none (the cluster was made without a pool; kind cannot add ports to a cluster that exists)"
+	}
+	return poolLine(r.EnginePool)
+}
+
+func addonNames(list []config.Addon) []string {
+	names := make([]string, 0, len(list))
+	for _, ad := range list {
+		names = append(names, ad.Name)
+	}
+	return names
 }
 
 func (a *app) logs(ctx context.Context, args []string) error {

@@ -64,3 +64,31 @@ func TestHost(t *testing.T) {
 		t.Error("a bad cloud name was taken")
 	}
 }
+
+// The add-ons' plugins are required under localcloud's namespace, in the
+// cluster add-on family, beside the packs.
+func TestHostWithAddons(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	h, err := Host(Config{
+		Stderr: io.Discard, LockPath: filepath.Join(t.TempDir(), "localcloud.lock"),
+		Requires: map[string]string{"aws": "*"},
+		Addons:   map[string]string{"eks": ">= 0.1, < 0.2"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.Requires["localcloud-io/cluster/addon/eks"] != ">= 0.1, < 0.2" ||
+		h.Requires["localcloud-io/cloud/aws/pack"] != "*" {
+		t.Errorf("requires %v", h.Requires)
+	}
+	if len(h.Families) != 2 || h.Families[1].Type != "cluster/addon" {
+		t.Errorf("families %+v", h.Families)
+	}
+	if _, ferr := h.FamilySet(); ferr != nil {
+		t.Error(ferr)
+	}
+	a, err := h.Parse("cluster/addon/eks")
+	if err != nil || a.String() != "ghcr.io/localcloud-io/cluster/addon/eks" {
+		t.Errorf("parse: %v %v", a, err)
+	}
+}

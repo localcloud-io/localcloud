@@ -37,6 +37,7 @@ type harness struct {
 	sessions *fakeSessions
 	pack     *fakePack
 	launcher *fakeLauncher
+	addons   *fakeAddons
 	env      map[string]string
 	dir      string
 	name     string
@@ -47,7 +48,7 @@ func newHarness(t *testing.T, name string) *harness {
 	home := t.TempDir()
 	h := &harness{
 		t: t, name: name, dir: t.TempDir(),
-		sessions: newFakeSessions(), pack: newFakePack(),
+		sessions: newFakeSessions(), pack: newFakePack(), addons: &fakeAddons{},
 		env: map[string]string{
 			"HOME": home, "XDG_CONFIG_HOME": filepath.Join(home, "config"),
 			"XDG_STATE_HOME": filepath.Join(home, "state"),
@@ -67,6 +68,7 @@ func (h *harness) app(stdout, stderr *bytes.Buffer) *app {
 		stateDir: filepath.Join(h.env["XDG_STATE_HOME"], config.Dir),
 		sessions: h.sessions,
 		launch:   h.launcher.launcher,
+		addons:   h.addons.installer,
 		openURL:  func(context.Context, string) error { return nil },
 	}
 	return a
@@ -278,9 +280,11 @@ func TestSharedClusterIsKept(t *testing.T) {
 	h.write(filepath.Join(h.dir, config.ProjectFile), "clouds:\n  fake: {}\n  aws: {}\n")
 	h.ok("start", "fake")
 	h.ok("start", "aws")
-	if ports := h.sessions.opened[0].Ports; len(ports) != 1 || ports[0].HostPort != 4566 ||
-		ports[0].ContainerPort != 30566 {
-		t.Errorf("the cluster's ports %+v: want aws's well-known mapping", ports)
+	// aws's well-known port, then its engines' pool, one for one.
+	if ports := h.sessions.opened[0].Ports; len(ports) != 51 || ports[0].HostPort != 4566 ||
+		ports[0].ContainerPort != 30566 || ports[1].HostPort != 4510 || ports[1].ContainerPort != 30510 ||
+		ports[50].HostPort != 4559 || ports[50].ContainerPort != 30559 {
+		t.Errorf("the cluster's ports %+v: want aws's well-known mapping and pool", ports)
 	}
 	if code, _, errs := h.run("status"); code != 2 || !strings.Contains(errs, "name a cloud") {
 		t.Errorf("status with two clouds: %d %q", code, errs)

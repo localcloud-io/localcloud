@@ -13,6 +13,7 @@ import (
 	"github.com/blairham/cluster-providers/cluster"
 	"github.com/blairham/stack-spec/engine"
 
+	"github.com/localcloud-io/localcloud/internal/addons"
 	"github.com/localcloud-io/localcloud/internal/config"
 	"github.com/localcloud-io/localcloud/internal/packs"
 	"github.com/localcloud-io/localcloud/internal/runtime"
@@ -170,3 +171,45 @@ func (l *fakeLauncher) launcher(_ *config.Loaded, req map[string]string) (packs.
 
 func (l *fakeLauncher) Launch(context.Context, string) (pack.Pack, error) { return l.p, nil }
 func (l *fakeLauncher) Close()                                            {}
+
+// fakeAddons records the add-ons installed and uninstalled, and the
+// requirements each installer was built with.
+type fakeAddons struct {
+	installed   [][]string
+	uninstalled [][]string
+	plugins     []map[string]string
+	requires    []map[string]string
+	mu          sync.Mutex
+}
+
+func (f *fakeAddons) installer(_ *config.Loaded, requires, plugins map[string]string) (addons.Installer, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.requires = append(f.requires, requires)
+	f.plugins = append(f.plugins, plugins)
+	return f, nil
+}
+
+func names(list []config.Addon) []string {
+	out := make([]string, 0, len(list))
+	for _, a := range list {
+		out = append(out, a.Name+string(a.Options))
+	}
+	return out
+}
+
+func (f *fakeAddons) Install(_ context.Context, _ cluster.Session, list []config.Addon) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.installed = append(f.installed, names(list))
+	return nil
+}
+
+func (f *fakeAddons) Uninstall(_ context.Context, _ cluster.Session, list []config.Addon) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.uninstalled = append(f.uninstalled, names(list))
+	return nil
+}
+
+func (f *fakeAddons) Close() {}

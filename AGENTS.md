@@ -36,6 +36,7 @@ cmd/localcloud/      the CLI: main.go (dispatch, usage), commands.go, cloud.go (
 internal/config/     localcloud.yaml, the user file, LOCALCLOUD_*
 internal/runtime/    kind and docker sessions through cluster-providers; state.json
 internal/packs/      the plugin-registry host: families, requirements, signer and index trust; launching packs
+internal/addons/     localcloud.yaml's add-ons, installed after the pack through cluster-providers' runtime
 internal/logs/       workloads' logs, found by localcloud's owner label
 catalog.yaml         the hand-kept part of the plugin index; .github/workflows/index.yml builds and signs it
 test/e2e/aws.sh      the CLI against a real AWS pack and gateway on docker (CI's E2E job)

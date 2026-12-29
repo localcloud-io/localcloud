@@ -50,6 +50,11 @@ type File struct {
 	Runtime string `json:"runtime,omitempty"`
 	// Cluster is the kind cluster's name (default localcloud).
 	Cluster string `json:"cluster,omitempty"`
+	// Plugins pins the add-ons' plugins: an address such as
+	// localcloud-io/cluster/addon/eks to a version constraint.
+	Plugins map[string]string `json:"plugins,omitempty"`
+	// Addons are installed on the cluster, in order, after the packs.
+	Addons []Addon `json:"addons,omitempty"`
 }
 
 // Cloud is one cloud's settings.
@@ -61,6 +66,15 @@ type Cloud struct {
 	Pack string `json:"pack,omitempty"`
 	// Services are the services to run; none means the pack's defaults.
 	Services []string `json:"services,omitempty"`
+	// Engines turns on the pack's real engines (its engines option);
+	// nil leaves it to a lower file.
+	Engines *bool `json:"engines,omitempty"`
+	// EnginesHostPorts and EnginesNodePorts are the engines' port pool on
+	// kind, such as 4510-4559 and 30510-30559: host port i of the first is
+	// node port i of the second. A cluster gets the pool when localcloud
+	// makes it. "none" maps none; empty means the cloud's default.
+	EnginesHostPorts string `json:"enginesHostPorts,omitempty"`
+	EnginesNodePorts string `json:"enginesNodePorts,omitempty"`
 	// Port is the port on this machine clients reach the cloud at; zero
 	// means the cloud's default.
 	Port int `json:"port,omitempty"`
@@ -184,10 +198,18 @@ func (f *File) Validate() error {
 		errs = append(errs, fmt.Errorf("runtime: %q is not one of %s", f.Runtime, strings.Join(Runtimes, ", ")))
 	}
 	for _, name := range slices.Sorted(maps.Keys(f.Clouds)) {
-		if c := f.Clouds[name]; c.Port < 0 || c.Port > 65535 {
+		c := f.Clouds[name]
+		if c.Port < 0 || c.Port > 65535 {
 			errs = append(errs, fmt.Errorf("clouds.%s.port: %d is not a port", name, c.Port))
 		}
+		if err := validPoolValue(c.EnginesHostPorts); err != nil {
+			errs = append(errs, fmt.Errorf("clouds.%s.enginesHostPorts: %w", name, err))
+		}
+		if err := validPoolValue(c.EnginesNodePorts); err != nil {
+			errs = append(errs, fmt.Errorf("clouds.%s.enginesNodePorts: %w", name, err))
+		}
 	}
+	errs = append(errs, validateAddons(f.Addons, f.Plugins)...)
 	return errors.Join(errs...)
 }
 
@@ -215,13 +237,19 @@ func (l *Loaded) Clouds() []string {
 
 // Settings are what one command runs one cloud with.
 type Settings struct {
-	Options  map[string]string
-	Runtime  string
-	Cluster  string
-	Pack     string
-	Cloud    string
-	Services []string
-	Port     int
+	Options map[string]string
+	Runtime string
+	Cluster string
+	Pack    string
+	Cloud   string
+	// EnginesHostPorts and EnginesNodePorts are the engines' port pool;
+	// empty means the cloud's default, NoPool none.
+	EnginesHostPorts string
+	EnginesNodePorts string
+	Services         []string
+	Port             int
+	// Engines is the pack's engines option.
+	Engines bool
 }
 
 // DefaultPack is a pack's version constraint when nothing sets one.
@@ -249,6 +277,11 @@ func (l *Loaded) Settings(cloud string) Settings {
 			s.Port = c.Port
 		}
 		s.Pack = or(c.Pack, s.Pack)
+		if c.Engines != nil {
+			s.Engines = *c.Engines
+		}
+		s.EnginesHostPorts = or(c.EnginesHostPorts, s.EnginesHostPorts)
+		s.EnginesNodePorts = or(c.EnginesNodePorts, s.EnginesNodePorts)
 		maps.Copy(s.Options, c.Options)
 	}
 	return s
@@ -257,10 +290,20 @@ func (l *Loaded) Settings(cloud string) Settings {
 // EnvPrefix is the prefix of localcloud's own variables.
 const EnvPrefix = "LOCALCLOUD_"
 
-// ApplyEnv applies <prefix>RUNTIME, CLUSTER, SERVICES and PORT.
+// ApplyEnv applies <prefix>RUNTIME, CLUSTER, SERVICES, PORT, ENGINES,
+// ENGINES_HOST_PORTS and ENGINES_NODE_PORTS.
 func (s *Settings) ApplyEnv(env Env, prefix string) error {
 	s.Runtime = or(env(prefix+"RUNTIME"), s.Runtime)
 	s.Cluster = or(env(prefix+"CLUSTER"), s.Cluster)
+	s.EnginesHostPorts = or(env(prefix+"ENGINES_HOST_PORTS"), s.EnginesHostPorts)
+	s.EnginesNodePorts = or(env(prefix+"ENGINES_NODE_PORTS"), s.EnginesNodePorts)
+	if v := env(prefix + "ENGINES"); v != "" {
+		b, err := parseBool(v)
+		if err != nil {
+			return fmt.Errorf("%sENGINES: %w", prefix, err)
+		}
+		s.Engines = b
+	}
 	if v := env(prefix + "SERVICES"); v != "" {
 		s.Services = SplitList(v)
 	}
@@ -288,6 +331,12 @@ func (s *Settings) Validate() error {
 	}
 	if s.Port < 0 || s.Port > 65535 {
 		return fmt.Errorf("port %d is not a port", s.Port)
+	}
+	if err := validPoolValue(s.EnginesHostPorts); err != nil {
+		return fmt.Errorf("engine host ports: %w", err)
+	}
+	if err := validPoolValue(s.EnginesNodePorts); err != nil {
+		return fmt.Errorf("engine node ports: %w", err)
 	}
 	return nil
 }

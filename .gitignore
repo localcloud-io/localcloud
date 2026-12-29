@@ -2,3 +2,6 @@
 /localcloud
 *.test
 coverage.out
+# Committed: it joins the root module and pack/.
+!/go.work
+!/go.work.sum

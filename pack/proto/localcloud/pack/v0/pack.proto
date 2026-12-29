@@ -1,0 +1,47 @@
+// SPDX-FileCopyrightText: 2026 Blair Hamilton
+// SPDX-License-Identifier: Apache-2.0
+
+// The wire protocol of cloud packs: protocol 1 of each cloud's family
+// (pack.Family). The contract is v0 until a second pack passes conformance.
+//
+// A field named *_json carries the JSON encoding of the
+// github.com/localcloud-io/localcloud/pack Go type its comment names. Within
+// protocol 1 those types only gain fields, and a reader ignores fields it
+// does not know.
+//
+// A session is lent on the plugin connection's broker by the host, for the
+// length of the call that carries it, and travels as the bytes of
+// github.com/blairham/cluster-providers/plugin/session's Marshal.
+syntax = "proto3";
+
+package localcloud.pack.v0;
+
+option go_package = "github.com/localcloud-io/localcloud/pack/packv0";
+
+service Pack {
+  // Info returns pack.Info.
+  rpc Info(Empty) returns (JSON);
+  // Install takes pack.Request and returns pack.Status.
+  rpc Install(Call) returns (JSON);
+  // Status returns pack.Status.
+  rpc Status(Call) returns (JSON);
+  // Reset takes the service names to reset, a JSON array of strings.
+  rpc Reset(Call) returns (Empty);
+  // Uninstall removes everything Install made.
+  rpc Uninstall(Call) returns (Empty);
+  // Access returns pack.Access.
+  rpc Access(Call) returns (JSON);
+}
+
+message Empty {}
+
+message JSON {
+  bytes json = 1;
+}
+
+message Call {
+  // The lent session.
+  bytes session = 1;
+  // The call's argument, if it has one.
+  bytes json = 2;
+}

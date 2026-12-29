@@ -202,7 +202,7 @@ func TestAddons(t *testing.T) {
 	h := newHarness(t, "localcloud")
 	h.write(filepath.Join(h.dir, config.ProjectFile), addonsProject)
 	out := h.ok("start")
-	if !strings.Contains(out, "add-ons installed: eks, extra") {
+	if !strings.Contains(out, "add-ons ready: eks, extra") || strings.Contains(out, "already on the cluster") {
 		t.Errorf("start: %q", out)
 	}
 	if len(h.addons.installed) != 1 ||
@@ -218,7 +218,7 @@ func TestAddons(t *testing.T) {
 	if st := h.state().Clouds["fake"]; len(st.Addons) != 2 || st.Plugins["eks"] != ">= 0.1, < 0.2" {
 		t.Errorf("record %+v", st)
 	}
-	if st := h.ok("status"); !strings.Contains(st, "add-ons: eks, extra") {
+	if st := h.ok("status"); !strings.Contains(st, "add-ons localcloud installed: eks, extra") {
 		t.Errorf("status: %q", st)
 	}
 
@@ -231,17 +231,47 @@ func TestAddons(t *testing.T) {
 	h.write(filepath.Join(h.dir, config.ProjectFile),
 		"clouds:\n  fake: {}\naddons:\n  - name: eks\nplugins:\n  cluster/addon/eks: \"*\"\n")
 	h.ok("start")
-	if st := h.state().Clouds["fake"]; len(st.Addons) != 2 || st.Addons[0].Name != "extra" {
-		t.Errorf("record after dropping extra %+v", st.Addons)
+	if st := h.state().Clouds["fake"]; len(st.Addons) != 2 || st.Addons[0].Name != "eks" ||
+		len(st.Addons[0].Options) != 0 || st.Addons[1].Name != "extra" || st.Plugins["extra"] != "*" {
+		t.Errorf("record after dropping extra %+v %v", st.Addons, st.Plugins)
 	}
 	out = h.ok("stop", "-v")
-	if !strings.Contains(out, "add-ons uninstalled: extra, eks") {
+	if !strings.Contains(out, "add-ons uninstalled: eks, extra") {
 		t.Errorf("stop -v: %q", out)
 	}
-	if len(h.addons.uninstalled) != 1 || !slices.Equal(h.addons.uninstalled[0], []string{
-		`extra`, "eks",
-	}) {
+	if len(h.addons.uninstalled) != 1 || !slices.Equal(h.addons.uninstalled[0], []string{"eks", "extra"}) {
 		t.Errorf("uninstalled %v", h.addons.uninstalled)
+	}
+}
+
+// An add-on someone else installed survives stop -v; localcloud's own is
+// removed.
+func TestStopVLeavesOthersAddons(t *testing.T) {
+	h := newHarness(t, "localcloud")
+	h.write(filepath.Join(h.dir, config.ProjectFile), addonsProject)
+	h.addons.onCluster = map[string]bool{"extra": true} // someone else's
+	out := h.ok("start")
+	if !strings.Contains(out, "already on the cluster, so left to whoever installed them: extra") {
+		t.Errorf("start: %q", out)
+	}
+	if st := h.state().Clouds["fake"]; len(st.Addons) != 1 || st.Addons[0].Name != "eks" ||
+		len(st.Plugins) != 1 {
+		t.Errorf("record %+v %v", st.Addons, st.Plugins)
+	}
+	// A second start finds eks there too, but eks stays localcloud's.
+	h.ok("start")
+	if st := h.state().Clouds["fake"]; len(st.Addons) != 1 || st.Addons[0].Name != "eks" {
+		t.Errorf("record after a second start %+v", st.Addons)
+	}
+	out = h.ok("stop", "-v")
+	if !strings.Contains(out, "add-ons uninstalled: eks") {
+		t.Errorf("stop -v: %q", out)
+	}
+	if len(h.addons.uninstalled) != 1 || !slices.Equal(h.addons.uninstalled[0], []string{`eks{"config":"cluster.yaml"}`}) {
+		t.Errorf("uninstalled %v", h.addons.uninstalled)
+	}
+	if !h.addons.onCluster["extra"] || h.addons.onCluster["eks"] {
+		t.Errorf("on the cluster after stop -v: %v", h.addons.onCluster)
 	}
 }
 

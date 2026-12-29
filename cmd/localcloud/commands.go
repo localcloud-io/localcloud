@@ -136,7 +136,15 @@ func (a *app) start(ctx context.Context, args []string) error {
 	if !created && s.Engines && t.Runtime == config.RuntimeKind && rec.EnginePool != poolString(pool) {
 		say(a.stderr, "%s: %s", a.name, poolNotice(t, rec.EnginePool))
 	}
-	rec.Addons, rec.Plugins = recordAddons(c.state.Clouds[c.cloud], addonList, plugins)
+	// The add-ons an earlier start installed stay localcloud's: this
+	// cloud's, and those a stopped cloud left on the cluster. A cluster
+	// made now holds none.
+	kept := c.state.Take(t)
+	var prev runtime.Owned
+	if !created {
+		prev = runtime.OwnedOf(c.state.Clouds[c.cloud]).Merge(kept)
+	}
+	rec.Addons, rec.Plugins = prev.Addons, prev.Plugins
 	// Recorded before the install, so stop cleans up after a failed one.
 	c.state.Clouds[c.cloud] = rec
 	if err := c.state.Save(); err != nil {
@@ -154,7 +162,13 @@ func (a *app) start(ctx context.Context, args []string) error {
 		return err
 	}
 	if len(addonList) > 0 {
-		if err := a.installAddons(ctx, c, s, sess, addonList, plugins); err != nil {
+		installed, err := a.installAddons(ctx, c, s, sess, addonList, plugins)
+		rec.Addons, rec.Plugins = ownedAddons(rec, addonList, plugins, installed)
+		c.state.Clouds[c.cloud] = rec
+		if serr := c.state.Save(); serr != nil {
+			return errors.Join(err, serr)
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -162,7 +176,8 @@ func (a *app) start(ctx context.Context, args []string) error {
 	return nil
 }
 
-// installAddons installs the configuration's add-ons after the pack.
+// installAddons installs the configuration's add-ons after the pack and
+// returns the ones it installed (not on the cluster before).
 func (a *app) installAddons(
 	ctx context.Context,
 	c *cmdCtx,
@@ -170,42 +185,66 @@ func (a *app) installAddons(
 	sess cluster.Session,
 	list []config.Addon,
 	plugins map[string]string,
-) error {
+) ([]string, error) {
 	inst, err := a.addons(c.loaded, map[string]string{c.cloud: s.Pack}, plugins)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer inst.Close()
 	names := addonNames(list)
 	say(a.stderr, "%s: installing add-ons %s", a.name, strings.Join(names, ", "))
-	if err := inst.Install(ctx, sess, list); err != nil {
-		return err
+	installed, err := inst.Install(ctx, sess, list)
+	if err != nil {
+		return installed, err
 	}
-	say(a.stdout, "add-ons installed: %s", strings.Join(names, ", "))
-	return nil
+	say(a.stdout, "add-ons ready: %s", strings.Join(names, ", "))
+	if found := slices.DeleteFunc(slices.Clone(names), func(n string) bool {
+		return slices.Contains(installed, n) || slices.ContainsFunc(c.state.Clouds[c.cloud].Addons,
+			func(b config.Addon) bool { return b.Name == n })
+	}); len(found) > 0 {
+		say(a.stdout, "already on the cluster, so left to whoever installed them: %s", strings.Join(found, ", "))
+	}
+	return installed, nil
 }
 
-// recordAddons are the add-ons and plugin constraints a start records: the
-// ones it installs, after any an earlier start installed that the
-// configuration no longer lists, so stop -v still removes them.
-func recordAddons(
+// ownedAddons are the add-ons and plugin constraints a start records as
+// localcloud's: those an earlier start installed (with the configuration's
+// options and pin when it still lists them), then those this one installed.
+// An add-on that was on the cluster before localcloud installed it is
+// never among them, so stop -v leaves it.
+func ownedAddons(
 	prev runtime.Record,
 	list []config.Addon,
 	plugins map[string]string,
+	installed []string,
 ) ([]config.Addon, map[string]string) {
 	var out []config.Addon
 	pins := map[string]string{}
+	listed := func(name string) (config.Addon, bool) {
+		i := slices.IndexFunc(list, func(b config.Addon) bool { return b.Name == name })
+		if i < 0 {
+			return config.Addon{}, false
+		}
+		return list[i], true
+	}
 	for _, ad := range prev.Addons {
-		if !slices.ContainsFunc(list, func(b config.Addon) bool { return b.Name == ad.Name }) {
-			out = append(out, ad)
-			if v, ok := prev.Plugins[ad.Name]; ok {
-				pins[ad.Name] = v
-			}
+		if cur, ok := listed(ad.Name); ok {
+			out = append(out, cur)
+			pins[ad.Name] = plugins[ad.Name]
+			continue
+		}
+		out = append(out, ad)
+		if v, ok := prev.Plugins[ad.Name]; ok {
+			pins[ad.Name] = v
 		}
 	}
-	for _, ad := range list {
-		out = append(out, ad)
-		pins[ad.Name] = plugins[ad.Name]
+	for _, name := range installed {
+		cur, ok := listed(name)
+		if !ok || slices.ContainsFunc(out, func(b config.Addon) bool { return b.Name == name }) {
+			continue
+		}
+		out = append(out, cur)
+		pins[name] = plugins[name]
 	}
 	if len(pins) == 0 {
 		pins = nil
@@ -258,7 +297,11 @@ func (a *app) stopCmd(cloud string) string { return a.cmdLine("stop", cloud) }
 func (a *app) stop(ctx context.Context, args []string) error {
 	fs := a.flags("stop")
 	keep := fs.Bool("keep-cluster", false, "keep the kind cluster even when localcloud made it")
-	withAddons := fs.Bool("v", false, "also uninstall the add-ons start installed, and their state with them")
+	withAddons := fs.Bool(
+		"v",
+		false,
+		"also uninstall the add-ons localcloud installed (never one already on the cluster), and their state",
+	)
 	rest, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -281,14 +324,27 @@ func (a *app) stop(ctx context.Context, args []string) error {
 	case err != nil:
 		return err
 	default:
+		// localcloud's add-ons on the cluster: this cloud's, and any a
+		// stopped cloud left there.
+		owned := runtime.OwnedOf(r).Merge(c.state.KeptAddons[r.Key()])
+		removed := false
 		if *withAddons {
-			if err := a.uninstallAddons(ctx, c, sess, r); err != nil {
+			if removed, err = a.uninstallAddons(ctx, c, sess, r, owned); err != nil {
 				_ = sess.Close() //nolint:errcheck // the uninstall's result is what matters
 				return err
 			}
 		}
-		if err := a.uninstall(ctx, c, sess, r, recorded, *keep); err != nil {
+		deleted, err := a.uninstall(ctx, c, sess, r, recorded, *keep)
+		if err != nil {
 			return err
+		}
+		// Add-ons left on a cluster that stays are still localcloud's.
+		c.state.Take(r.Target)
+		if !removed && !deleted {
+			c.state.Keep(r.Target, owned)
+		}
+		if !recorded {
+			return c.state.Save()
 		}
 	}
 	if recorded {
@@ -298,61 +354,78 @@ func (a *app) stop(ctx context.Context, args []string) error {
 	return nil
 }
 
-// uninstallAddons is stop -v's: the add-ons start recorded, last first,
+// uninstallAddons is stop -v's: the add-ons start recorded as installed by
+// localcloud (never one that was on the cluster before), last first,
 // before the pack, unless another cloud still runs on the cluster.
-func (a *app) uninstallAddons(ctx context.Context, c *cmdCtx, sess cluster.Session, r runtime.Record) error {
-	if len(r.Addons) == 0 {
-		return nil
+func (a *app) uninstallAddons(
+	ctx context.Context,
+	c *cmdCtx,
+	sess cluster.Session,
+	r runtime.Record,
+	owned runtime.Owned,
+) (bool, error) {
+	if len(owned.Addons) == 0 {
+		return true, nil
 	}
 	if c.state.Shares(c.cloud, r.Target) {
 		say(a.stderr, "%s: kept the add-ons: another cloud runs on %s", a.name, r.Target)
-		return nil
+		return false, nil
 	}
 	plugins := c.loaded.Plugins()
-	maps.Copy(plugins, r.Plugins)
-	inst, err := a.addons(c.loaded, map[string]string{c.cloud: r.Pack}, plugins)
+	maps.Copy(plugins, owned.Plugins)
+	constraint := r.Pack
+	if constraint == "" {
+		s, err := a.settings(c)
+		if err != nil {
+			return false, err
+		}
+		constraint = s.Pack
+	}
+	inst, err := a.addons(c.loaded, map[string]string{c.cloud: constraint}, plugins)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer inst.Close()
-	if err := inst.Uninstall(ctx, sess, r.Addons); err != nil {
-		return err
+	if err := inst.Uninstall(ctx, sess, owned.Addons); err != nil {
+		return false, err
 	}
-	say(a.stdout, "add-ons uninstalled: %s", strings.Join(addonNames(r.Addons), ", "))
-	return nil
+	say(a.stdout, "add-ons uninstalled: %s", strings.Join(addonNames(owned.Addons), ", "))
+	return true, nil
 }
 
 // uninstall is stop's work on a running cloud: the pack's Uninstall, then
 // the kind cluster when localcloud made it and no other cloud runs there.
 // Without a record (the state was lost), the provider deletes only a
-// cluster that carries localcloud's owner mark.
+// cluster that carries localcloud's owner mark. It reports whether it
+// deleted the cluster.
 func (a *app) uninstall(
 	ctx context.Context,
 	c *cmdCtx,
 	sess cluster.Session,
 	r runtime.Record,
 	recorded, keep bool,
-) error {
+) (bool, error) {
 	err := a.withPack(ctx, c, func(p pack.Pack) error { return p.Uninstall(ctx, sess) })
 	_ = sess.Close() //nolint:errcheck // the uninstall's result is what matters
 	if err != nil {
-		return err
+		return false, err
 	}
 	say(a.stdout, "%s stopped", c.cloud)
 	if r.Runtime != config.RuntimeKind || keep || c.state.Shares(c.cloud, r.Target) ||
 		(!r.CreatedCluster && recorded) {
-		return nil
+		return false, nil
 	}
 	err = a.sessions.Delete(ctx, r.Target)
 	switch {
 	case err == nil:
 		say(a.stdout, "deleted %s", r.Target)
+		return true, nil
 	case !recorded && errors.Is(err, cluster.ErrNotOwned):
 		say(a.stderr, "%s: kept %s: localcloud did not make it", a.name, r.Target)
+		return false, nil
 	default:
-		return err
+		return false, err
 	}
-	return nil
 }
 
 func (a *app) status(ctx context.Context, args []string) error {
@@ -403,7 +476,7 @@ func (a *app) status(ctx context.Context, args []string) error {
 			say(a.stdout, "engine ports: %s", enginePoolStatus(r))
 		}
 		if names := addonNames(r.Addons); len(names) > 0 {
-			say(a.stdout, "add-ons: %s", strings.Join(names, ", "))
+			say(a.stdout, "add-ons localcloud installed: %s", strings.Join(names, ", "))
 		}
 		return nil
 	})

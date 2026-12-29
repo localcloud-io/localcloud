@@ -18,6 +18,7 @@ import (
 	"github.com/blairham/cluster-providers/cluster"
 	"github.com/blairham/cluster-providers/plugin"
 	cpruntime "github.com/blairham/cluster-providers/runtime"
+	"github.com/blairham/stack-spec/backends"
 	"github.com/blairham/stack-spec/engine"
 	"go.yaml.in/yaml/v3"
 
@@ -27,8 +28,13 @@ import (
 // Installer installs and uninstalls add-ons on a session.
 type Installer interface {
 	// Install installs each add-on, in order, and waits until it is ready.
-	Install(ctx context.Context, s cluster.Session, addons []config.Addon) error
+	// It returns the names of the add-ons it installed: those that were
+	// not on the cluster before (cluster-providers' runtime's
+	// Env.Installed). One that was already there is someone else's, or an
+	// earlier start's, and is not among them.
+	Install(ctx context.Context, s cluster.Session, addons []config.Addon) ([]string, error)
 	// Uninstall removes each add-on, last first, reporting every failure.
+	// The caller passes only the add-ons localcloud installed.
 	Uninstall(ctx context.Context, s cluster.Session, addons []config.Addon) error
 	// Close stops the plugins it launched.
 	Close()
@@ -53,7 +59,8 @@ type Options struct {
 
 // Runtime is Installer on cluster-providers' runtime.
 type Runtime struct {
-	rt *cpruntime.Runtime
+	rt      *cpruntime.Runtime
+	session *sessionDriver
 }
 
 var _ Installer = (*Runtime)(nil)
@@ -64,43 +71,66 @@ func New(o Options) (*Runtime, error) {
 	if reg == nil {
 		reg = addon.NewRegistry()
 	}
+	sd := &sessionDriver{}
+	providers := cluster.NewRegistry()
+	if err := providers.Register(sd); err != nil {
+		return nil, err
+	}
 	rt, err := cpruntime.New(cpruntime.Options{
-		Addons:   reg,
-		Plugins:  o.Plugins,
-		Stderr:   o.Stderr,
-		Tool:     "localcloud",
-		Owner:    o.Owner,
-		StateDir: o.StateDir,
-		Env:      o.Env,
+		Providers: providers,
+		Addons:    reg,
+		Plugins:   o.Plugins,
+		Stderr:    o.Stderr,
+		Tool:      "localcloud",
+		Owner:     o.Owner,
+		StateDir:  o.StateDir,
+		Env:       o.Env,
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &Runtime{rt: rt}, nil
+	return &Runtime{rt: rt, session: sd}, nil
 }
 
 // Close implements Installer.
 func (r *Runtime) Close() { _ = r.rt.Close() } //nolint:errcheck // it always succeeds
 
-// Install implements Installer.
-func (r *Runtime) Install(ctx context.Context, s cluster.Session, addons []config.Addon) error {
+// Install implements Installer: the runtime's Up, on a provider that is
+// the session localcloud already opened, installs the add-ons and reports
+// which it installed (Env.Installed). The environment is closed without
+// a Down: the session stays localcloud's.
+func (r *Runtime) Install(ctx context.Context, s cluster.Session, addons []config.Addon) ([]string, error) {
 	if err := kubernetes(s, addons); err != nil {
-		return err
+		return nil, err
 	}
+	if len(addons) == 0 {
+		return nil, nil
+	}
+	choices := make([]cpruntime.AddonChoice, 0, len(addons))
 	for _, a := range addons {
-		ad, err := r.open(ctx, a)
-		if err != nil {
-			return err
+		c := cpruntime.AddonChoice{Name: a.Name}
+		if a.HasOptions() {
+			c.Options = a.Options // JSON is YAML
 		}
-		st, err := ad.Install(ctx, s)
-		if err != nil {
-			return fmt.Errorf("installing add-on %s: %w", a.Name, err)
-		}
-		if st != nil && st.Installed && !st.Ready {
-			return fmt.Errorf("add-on %s is installed but not ready", a.Name)
+		choices = append(choices, c)
+	}
+	r.session.s = s
+	defer func() { r.session.s = nil }()
+	env, err := r.rt.Up(ctx, cpruntime.Backend{
+		Resolved: &backends.Resolved{Provider: backends.Value[string]{Value: sessionProvider}},
+		Name:     s.Cluster().Name,
+		Addons:   choices,
+	})
+	if err != nil {
+		return nil, err
+	}
+	installed := env.Installed
+	for _, a := range addons {
+		if st := env.Addons[a.Name]; st != nil && st.Installed && !st.Ready {
+			err = errors.Join(err, fmt.Errorf("add-on %s is installed but not ready", a.Name))
 		}
 	}
-	return nil
+	return installed, errors.Join(err, env.Close())
 }
 
 // Uninstall implements Installer.

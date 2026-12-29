@@ -7,8 +7,8 @@ binary), the cloud is `aws` and is never typed: `localaws start` is `localcloud 
 | Command | What it does |
 |---|---|
 | `start [flags]` | Open the runtime's session (making the kind cluster if needed), launch the cloud's pack and install its services. Waits until they are ready. |
-| `stop [-keep-cluster] [-v]` | Uninstall the cloud's services. Deletes the kind cluster too when localcloud made it and no other cloud runs there. `-v` first uninstalls the [add-ons](#add-ons) start installed (last first), and their state with them, unless another cloud runs on the cluster. |
-| `status [-json]` | Each installed service, whether it is ready, and its endpoint; on kind, the [engines' port pool](#the-engines-port-pool) the cluster maps; the add-ons start installed. Exit 1 when nothing runs. |
+| `stop [-keep-cluster] [-v]` | Uninstall the cloud's services. Deletes the kind cluster too when localcloud made it and no other cloud runs there. `-v` first uninstalls the [add-ons](#add-ons) localcloud installed (last first), and their state with them, unless another cloud runs on the cluster; an add-on that was on the cluster before is left. |
+| `status [-json]` | Each installed service, whether it is ready, and its endpoint; on kind, the [engines' port pool](#the-engines-port-pool) the cluster maps; the add-ons localcloud installed. Exit 1 when nothing runs. |
 | `logs [-f] [-tail N]` | What the cloud's workloads log, read through the session. |
 | `reset [service...]` | Discard every resource (or only the named services'); the services keep running. |
 | `env` | `export` lines for the cloud's tools: `eval "$(localaws env)"`. |
@@ -80,6 +80,11 @@ constraint; localcloud's plugin host resolves it, verifies its signature (a `loc
 stack-spec's backends files: `name`, `options` (the add-on's own, checked against the schema the plugin
 reports) and `enabled` (`false` in the project file removes the user file's entry). Add-ons need the kind
 runtime. `stop` leaves them installed; `stop -v` uninstalls them.
+
+`stop -v` removes only the add-ons localcloud installed. The runtime's `Up` reports which add-ons it installed
+(`Env.Installed`: those whose status said they were not on the cluster yet), and localcloud records those in
+`state.json`, also across a `stop` that keeps the cluster. An add-on someone else installed first is still
+installed by `start` (an install is idempotent) but is never localcloud's, so `stop -v` leaves it.
 
 ```yaml
 addons:

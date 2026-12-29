@@ -3,11 +3,11 @@ module github.com/localcloud-io/localcloud
 go 1.27.5
 
 require (
-	github.com/blairham/cluster-providers v0.11.0
+	github.com/blairham/cluster-providers v0.13.0
 	github.com/blairham/cluster-providers/plugin v0.3.0
 	github.com/blairham/cluster-providers/runtime v0.4.0
 	github.com/blairham/plugin-registry v0.9.0
-	github.com/blairham/stack-spec v0.8.0
+	github.com/blairham/stack-spec v0.9.0
 	github.com/hashicorp/cli v1.1.7
 	github.com/localcloud-io/localcloud/pack v0.0.0-20261229034439-5ea2914ae8bd
 	go.yaml.in/yaml/v3 v3.0.6

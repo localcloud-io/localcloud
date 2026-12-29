@@ -4,7 +4,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -173,8 +175,11 @@ func (l *fakeLauncher) Launch(context.Context, string) (pack.Pack, error) { retu
 func (l *fakeLauncher) Close()                                            {}
 
 // fakeAddons records the add-ons installed and uninstalled, and the
-// requirements each installer was built with.
+// requirements each installer was built with. onCluster is what the
+// cluster holds: Install reports as installed only what was not there,
+// as the runtime's Env.Installed does.
 type fakeAddons struct {
+	onCluster   map[string]bool
 	installed   [][]string
 	uninstalled [][]string
 	plugins     []map[string]string
@@ -193,22 +198,38 @@ func (f *fakeAddons) installer(_ *config.Loaded, requires, plugins map[string]st
 func names(list []config.Addon) []string {
 	out := make([]string, 0, len(list))
 	for _, a := range list {
-		out = append(out, a.Name+string(a.Options))
+		// Compact: options read back from state.json come indented.
+		var b bytes.Buffer
+		_ = json.Compact(&b, a.Options) //nolint:errcheck // empty options compact to nothing
+		out = append(out, a.Name+b.String())
 	}
 	return out
 }
 
-func (f *fakeAddons) Install(_ context.Context, _ cluster.Session, list []config.Addon) error {
+func (f *fakeAddons) Install(_ context.Context, _ cluster.Session, list []config.Addon) ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.onCluster == nil {
+		f.onCluster = map[string]bool{}
+	}
 	f.installed = append(f.installed, names(list))
-	return nil
+	var added []string
+	for _, a := range list {
+		if !f.onCluster[a.Name] {
+			f.onCluster[a.Name] = true
+			added = append(added, a.Name)
+		}
+	}
+	return added, nil
 }
 
 func (f *fakeAddons) Uninstall(_ context.Context, _ cluster.Session, list []config.Addon) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.uninstalled = append(f.uninstalled, names(list))
+	for _, a := range list {
+		delete(f.onCluster, a.Name)
+	}
 	return nil
 }
 

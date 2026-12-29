@@ -1,3 +1,72 @@
 # LocalCloud
 
-Clouds on your machine, served as cloud packs. Work in progress.
+[![CI](https://github.com/localcloud-io/localcloud/actions/workflows/ci.yml/badge.svg)](https://github.com/localcloud-io/localcloud/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/localcloud-io/localcloud/actions/workflows/codeql.yml/badge.svg)](https://github.com/localcloud-io/localcloud/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/localcloud-io/localcloud/badge)](https://scorecard.dev/viewer/?uri=github.com/localcloud-io/localcloud)
+[![Go Reference](https://pkg.go.dev/badge/github.com/localcloud-io/localcloud.svg)](https://pkg.go.dev/github.com/localcloud-io/localcloud)
+[![Go version](https://img.shields.io/github/go-mod/go-version/localcloud-io/localcloud)](go.mod)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
+**LocalCloud** runs clouds on your machine. Each cloud is a **cloud pack**: a signed plugin that runs that
+cloud's emulated services in a kind cluster or in docker and tells your tools where they are. AWS is the first
+pack ([localcloud-aws](https://github.com/localcloud-io/localcloud-aws)).
+
+> [!WARNING]
+> LocalCloud is a **test tool**. Emulated services accept any credentials and hold data in memory. Run it on
+> networks you control, never expose it to the internet, and never put real credentials or data in it. See
+> [SECURITY.md](SECURITY.md).
+
+## Why
+
+Code written for a cloud should run on a laptop and in CI without a cloud account, and the same way on every
+machine. LocalCloud keeps the machinery (clusters, docker, downloads, signatures, pinning) in one CLI and puts
+each cloud's behavior in a pack that releases on its own and is held to one contract.
+
+## What works
+
+Pre-release. This repository is the skeleton: `localcloud version`. Next to land, in order:
+
+- the `pack` contract module and its conformance suite;
+- the CLI: `start`, `stop`, `status`, `logs`, `reset`, `env`, `services`, `enable`, `disable`, plus
+  `localaws` as an alias for the AWS pack.
+
+## Quick start
+
+```sh
+go install github.com/localcloud-io/localcloud/cmd/localcloud@latest
+localcloud version
+```
+
+## How it runs
+
+The CLI brings up a cluster or a docker session through the shared cluster-providers runtime, downloads the
+cloud's pack (a plugin verified by signature and pinned in `localcloud.lock`), and hands the pack that session
+to install its services on. See [docs/architecture/overview.md](docs/architecture/overview.md).
+
+## Documentation
+
+Start with [docs/README.md](docs/README.md).
+
+### Known gaps
+
+- No commands beyond `version` yet.
+- No pack contract yet.
+
+## Tests
+
+```sh
+make test   # go test -race in every module; no cloud account, no network
+```
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md); contributions need the [CLA](CLA.md).
+
+## Security
+
+See [SECURITY.md](SECURITY.md). Report vulnerabilities privately through **Security → Report a
+vulnerability**.
+
+## License
+
+Apache-2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE).

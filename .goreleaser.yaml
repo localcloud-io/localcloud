@@ -1,0 +1,84 @@
+version: 2
+
+# GoReleaser configuration for localcloud
+# See: https://goreleaser.com
+project_name: localcloud
+
+builds:
+  - id: localcloud
+    binary: localcloud
+    main: ./cmd/localcloud
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X main.Version={{ .Version }}
+
+archives:
+  - id: default
+    ids:
+      - localcloud
+    formats:
+      - tar.gz
+    # this name template makes the OS and Arch compatible with the results of uname.
+    name_template: >-
+      {{ .ProjectName }}_ {{- title .Os }}_ {{- if eq .Arch "amd64" }}x86_64 {{- else }}{{ .Arch }}{{ end }}
+
+# macOS signing and notarization, gated on isEnvSet, so releases still
+# succeed unsigned when the secrets are absent.
+notarize:
+  macos:
+    - enabled: '{{ isEnvSet "MACOS_SIGN_P12" }}'
+      ids:
+        - localcloud
+      sign:
+        certificate: "{{.Env.MACOS_SIGN_P12}}"
+        password: "{{.Env.MACOS_SIGN_PASSWORD}}"
+      notarize:
+        issuer_id: "{{.Env.MACOS_NOTARY_ISSUER_ID}}"
+        key_id: "{{.Env.MACOS_NOTARY_KEY_ID}}"
+        key: "{{.Env.MACOS_NOTARY_KEY}}"
+        wait: true
+
+# The tarball a Homebrew formula's `url` points at, for building from source.
+source:
+  enabled: true
+
+checksum:
+  name_template: 'checksums.txt'
+
+# Keyless cosign signatures, from the release workflow's GitHub identity
+# (blairham/.github's go-release.yml). Signing checksums.txt covers every
+# archive. See SECURITY.md for how to verify.
+signs:
+  - cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - "--bundle=${signature}"
+      - "${artifact}"
+      - "--yes"
+    artifacts: checksum
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-next"
+
+# The release notes are the tag's CHANGELOG.md section, passed by
+# go-release.yml with --release-notes. Do not set `changelog.disable`: it also
+# skips the stage that loads --release-notes.
+changelog:
+  sort: asc
+  use: github
+
+release:
+  draft: false
+  replace_existing_draft: true
+  prerelease: auto
+  mode: replace
+  footer: |
+    **Full Changelog**: https://github.com/localcloud-io/localcloud/compare/{{ .PreviousTag }}...{{ .Tag }}

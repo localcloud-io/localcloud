@@ -1,0 +1,37 @@
+name: PR title
+
+# A squash merge makes the pull request title the commit subject on main, so
+# it must be a Conventional Commit: `feat(s3): …`, `fix: …`, `feat!: …`, or
+# docs/ci/build/refactor/test/chore/style for a change users cannot see.
+#
+# Gate steps, never the job: a required check whose job is skipped never
+# reports and stays pending forever.
+on:
+  pull_request:
+    # `edited` re-runs the check when only the title changes.
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  title:
+    name: PR title
+    runs-on: ubuntu-latest
+    steps:
+      - name: The title is a Conventional Commit
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          CONVENTIONAL: '^(feat|fix|perf|revert|docs|ci|build|refactor|test|chore|style)(\([[:alnum:]_./-]+\))?!?: [^[:space:]]'
+        run: |
+          set -euo pipefail
+          case "$AUTHOR" in dependabot\[bot\]|renovate\[bot\]) echo "::notice::bot pull request; title not checked"; exit 0 ;; esac
+          if ! printf '%s' "$TITLE" | grep -Eq "$CONVENTIONAL"; then
+            echo "::error::the title must be a Conventional Commit: 'feat(scope): …', 'fix: …', 'feat!: …', or docs/ci/build/refactor/test/chore/style."
+            exit 1
+          fi

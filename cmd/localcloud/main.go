@@ -22,6 +22,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/localcloud-io/localcloud/internal/addons"
 	"github.com/localcloud-io/localcloud/internal/config"
 	"github.com/localcloud-io/localcloud/internal/packs"
 	"github.com/localcloud-io/localcloud/internal/runtime"
@@ -46,7 +47,10 @@ type app struct {
 	sessions       runtime.Sessions
 	env            config.Env
 	launch         func(l *config.Loaded, requires map[string]string) (packs.Launcher, error)
-	openURL        func(context.Context, string) error
+	// addons returns the add-on installer, on a plugin host that requires
+	// the packs (requires) and the add-ons' plugins (plugins, by name).
+	addons  func(l *config.Loaded, requires, plugins map[string]string) (addons.Installer, error)
+	openURL func(context.Context, string) error
 	// name is the command as typed (localcloud, or an alias such as
 	// localaws), and cloud the cloud an alias chooses.
 	name, cloud string
@@ -83,6 +87,18 @@ func newApp(argv0 string, stdout, stderr io.Writer) (*app, error) {
 			return nil, err
 		}
 		return packs.NewRegistry(h, a.stderr), nil
+	}
+	a.addons = func(l *config.Loaded, requires, plugins map[string]string) (addons.Installer, error) {
+		h, err := packs.Host(packs.Config{
+			Stderr: a.stderr, Requires: requires, Addons: plugins, Version: Version, LockPath: l.LockPath(),
+		})
+		if err != nil {
+			return nil, err
+		}
+		return addons.New(addons.Options{
+			Plugins: h, Stderr: a.stderr, Owner: runtime.Owner, Env: h.PluginEnv(),
+			StateDir: filepath.Join(state, "addons"),
+		})
 	}
 	return a, nil
 }
@@ -122,8 +138,8 @@ var commands = map[string]command{
 	"stop": {
 		run:      (*app).stop,
 		cloud:    true,
-		args:     "[-keep-cluster]",
-		synopsis: "remove them, and the kind cluster localcloud made for them",
+		args:     "[-keep-cluster] [-v]",
+		synopsis: "remove them (-v: and the add-ons), and the kind cluster localcloud made for them",
 	},
 	"status": {
 		run:      (*app).status,
@@ -208,10 +224,17 @@ start flags:
   -services a,b          the services to run (default: the configuration's, else the pack's defaults)
   -port N                the port on this machine clients use (default: the cloud's well-known port)
   -set key=value         a pack option, repeatable
+  -engines               run the pack's real engines (its engines option; on docker that mounts the
+                         Docker socket into the pack's workload: root-equivalent on the Docker host)
+  -engines-host-ports A-B, -engines-node-ports C-D
+                         the engines' port pool on kind, mapped when localcloud makes the cluster
+                         (default: the cloud's, such as 4510-4559 to 30510-30559; none maps none)
 
 configuration:
   ` + config.ProjectFile + ` (the project's, found from here up), $XDG_CONFIG_HOME/localcloud/config.yaml (yours),
-  and LOCALCLOUD_RUNTIME, LOCALCLOUD_CLUSTER, LOCALCLOUD_SERVICES, LOCALCLOUD_PORT; flags win.
+  and LOCALCLOUD_RUNTIME, LOCALCLOUD_CLUSTER, LOCALCLOUD_SERVICES, LOCALCLOUD_PORT, LOCALCLOUD_ENGINES,
+  LOCALCLOUD_ENGINES_HOST_PORTS, LOCALCLOUD_ENGINES_NODE_PORTS; flags win. Its addons: list is installed
+  after the pack, each the plugin its plugins: map pins.
 `)
 	if a.cloud != "" {
 		if lg, ok := legacies[a.cloud]; ok {

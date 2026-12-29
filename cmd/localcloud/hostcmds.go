@@ -46,7 +46,10 @@ func (a *app) hostCommand(key string, args []string, clouds func(*config.Loaded)
 				s.Defaults()
 				req[c] = s.Pack
 			}
-			return packs.Host(packs.Config{Stderr: a.stderr, Requires: req, Version: Version, LockPath: l.LockPath()})
+			// The add-ons' plugins too, so init pins them and update moves them.
+			return packs.Host(packs.Config{
+				Stderr: a.stderr, Requires: req, Addons: l.Plugins(), Version: Version, LockPath: l.LockPath(),
+			})
 		},
 	})
 	f, ok := cmds[key]

@@ -10,6 +10,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/localcloud-io/localcloud/internal/config"
 )
 
 // Record is what start remembers about a running cloud, so stop, status
@@ -22,8 +24,17 @@ type Record struct {
 	// Options are the pack options start installed with, which enable
 	// and disable install with again, so nothing else changes.
 	Options map[string]string `json:"options,omitempty"`
+	// Plugins are the add-on plugins' version constraints start used, by
+	// add-on name, so stop -v finds the same plugins.
+	Plugins map[string]string `json:"plugins,omitempty"`
 	// Pack is the pack's version constraint start used.
 	Pack string `json:"pack,omitempty"`
+	// EnginePool is the engines' port pool the kind cluster was made with
+	// ("4510-4559:30510-30559"); "none" when it was made with none, empty
+	// when localcloud did not make it and so cannot know.
+	EnginePool string `json:"enginePool,omitempty"`
+	// Addons are the add-ons start installed after the pack, in order.
+	Addons []config.Addon `json:"addons,omitempty"`
 	// Target is where the cloud runs.
 	Target
 	// CreatedCluster is whether localcloud made the kind cluster, so

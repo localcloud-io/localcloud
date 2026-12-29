@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
@@ -157,9 +158,11 @@ func (a *app) withSessionAndPack(
 }
 
 // ports are the ports a kind cluster made now publishes: each configured
-// cloud's, and this one's, so a cloud started later on the same cluster
-// is reachable too.
-func (a *app) ports(c *cmdCtx, s config.Settings) []kind.Port {
+// cloud's port and engines' pool, and this one's, so a cloud started later
+// on the same cluster, or engines turned on later, are reachable too (kind
+// cannot add a port to a cluster that exists). Two mappings of one host or
+// node port are an error.
+func (a *app) ports(c *cmdCtx, s config.Settings) ([]kind.Port, error) {
 	clouds := c.loaded.Clouds()
 	if !slices.Contains(clouds, c.cloud) {
 		clouds = append(clouds, c.cloud)
@@ -174,8 +177,57 @@ func (a *app) ports(c *cmdCtx, s config.Settings) []kind.Port {
 		if host > 0 && node > 0 {
 			out = append(out, kind.Port{HostPort: host, ContainerPort: node})
 		}
+		pool, err := enginePool(name, cs)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		if pool != nil {
+			for i := range pool.Host.Size() {
+				out = append(out, kind.Port{HostPort: pool.Host.First + i, ContainerPort: pool.Node.First + i})
+			}
+		}
 	}
-	return out
+	hosts, nodes := map[int]bool{}, map[int]bool{}
+	for _, p := range out {
+		if hosts[p.HostPort] {
+			return nil, fmt.Errorf("host port %d is mapped twice: move a cloud's port or engines' pool", p.HostPort)
+		}
+		if nodes[p.ContainerPort] {
+			return nil, fmt.Errorf("node port %d is mapped twice: move a cloud's node-port or engines' pool",
+				p.ContainerPort)
+		}
+		hosts[p.HostPort], nodes[p.ContainerPort] = true, true
+	}
+	return out, nil
+}
+
+// enginePool is a cloud's engines' port pool on kind: the settings', each
+// range else the cloud's well-known one; nil when it has none.
+func enginePool(cloud string, s config.Settings) (*config.Pool, error) {
+	wk := wellKnown[cloud]
+	host, node := s.EnginesHostPorts, s.EnginesNodePorts
+	if host == "" && node == "" && wk.engineHost == "" {
+		return nil, nil //nolint:nilnil // a cloud with no pool
+	}
+	host, node = or(host, wk.engineHost), or(node, wk.engineNode)
+	if host == "" || node == "" {
+		return nil, fmt.Errorf("engine ports: set both the host ports (%q) and the node ports (%q)", host, node)
+	}
+	return config.ParsePool(host, node)
+}
+
+// defaultPool reports whether p is the cloud's well-known pool, which its
+// pack assumes without being told.
+func defaultPool(cloud string, p *config.Pool) bool {
+	wk := wellKnown[cloud]
+	return p != nil && wk.engineHost != "" && p.Host.String() == wk.engineHost && p.Node.String() == wk.engineNode
+}
+
+func or(s, def string) string {
+	if s != "" {
+		return s
+	}
+	return def
 }
 
 // portsOf is a cloud's host port and node port: the settings', else its
@@ -194,9 +246,18 @@ func portsOf(cloud string, s config.Settings) (host, node int) {
 	return host, node
 }
 
+// The pack options localcloud sets itself, beside the port ones.
+const (
+	optEngines          = "engines"
+	optEnginesHostPorts = "engines-host-ports"
+	optEnginesNodePorts = "engines-node-ports"
+)
+
 // options are the pack options start installs with: the configuration's,
-// plus the port and, on kind, the node port the cluster maps it to.
-func options(cloud string, s config.Settings) map[string]string {
+// plus the port and, on kind, the node port the cluster maps it to;
+// engines=true when engines are on, and on kind a pool other than the
+// cloud's well-known one, which the pack must then be told.
+func options(cloud string, s config.Settings) (map[string]string, error) {
 	opts := maps.Clone(s.Options)
 	if opts == nil {
 		opts = map[string]string{}
@@ -210,7 +271,20 @@ func options(cloud string, s config.Settings) map[string]string {
 	} else {
 		delete(opts, "node-port")
 	}
-	return opts
+	if s.Engines {
+		opts[optEngines] = "true"
+	}
+	if s.Engines && s.Runtime == config.RuntimeKind {
+		pool, err := enginePool(cloud, s)
+		if err != nil {
+			return nil, err
+		}
+		if pool != nil && !defaultPool(cloud, pool) {
+			opts[optEnginesHostPorts] = pool.Host.String()
+			opts[optEnginesNodePorts] = pool.Node.String()
+		}
+	}
+	return opts, nil
 }
 
 // endpoint is the first endpoint st lists.

@@ -15,10 +15,12 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/blairham/cluster-providers/plugin"
 	"github.com/blairham/plugin-registry/family"
 	"github.com/blairham/plugin-registry/host"
 	"github.com/blairham/plugin-registry/launch"
 
+	"github.com/localcloud-io/localcloud/internal/config"
 	"github.com/localcloud-io/localcloud/pack"
 )
 
@@ -41,6 +43,9 @@ type Config struct {
 	Stderr io.Writer
 	// Requires maps each cloud to its pack's version constraint.
 	Requires map[string]string
+	// Addons maps each add-on to its plugin's version constraint
+	// (localcloud-io/cluster/addon/<name>).
+	Addons map[string]string
 	// Version is localcloud's own version.
 	Version string
 	// LockPath is localcloud.lock.
@@ -71,6 +76,12 @@ func Host(c Config) (*host.Host, error) {
 		}
 		h.Families = append(h.Families, pack.Family(cloud))
 		h.Requires[Address(cloud)] = c.Requires[cloud]
+	}
+	if len(c.Addons) > 0 {
+		h.Families = append(h.Families, plugin.AddonFamily())
+	}
+	for _, name := range slices.Sorted(maps.Keys(c.Addons)) {
+		h.Requires[config.AddonAddress(name)] = c.Addons[name]
 	}
 	if err := h.LoadDev(); err != nil {
 		return nil, err

@@ -1,10 +1,13 @@
-# The hand-kept part of localcloud's plugin index: which cloud packs exist,
+# The hand-kept part of localcloud's plugin index: which cloud packs (and
+# the cluster add-ons and providers localcloud-io publishes) exist,
 # what they are, and which versions are yanked or deprecated, with the
 # reason. The index workflow (.github/workflows/index.yml) reads every
 # version's digest and platforms from the registry and merges this in, then
 # pushes ghcr.io/localcloud-io/registry-index:latest, signed as that
 # workflow on main: the one identity localcloud trusts for its index. A yank
-# or deprecation always needs a reason: localcloud prints it.
+# or deprecation always needs a reason: localcloud prints it. A plugin with
+# nothing published yet (or not public yet) is left out with a warning, not
+# a failure, so an entry may land before its first release.
 #
 #   yanked:
 #     0.0.1: installs the wrong image
@@ -13,4 +16,13 @@
 plugins:
   cloud/aws/pack:
     description: AWS services on one port, in memory (the gateway on kind, a cluster or Docker)
+    source: https://github.com/localcloud-io/localcloud-aws
+  cluster/addon/localaws:
+    description: The AWS gateway, installed on any cluster as a cluster-providers add-on
+    source: https://github.com/localcloud-io/localcloud-aws
+  cluster/addon/eks:
+    description: EKS on the cluster (the eks module), as a cluster-providers add-on
+    source: https://github.com/localcloud-io/localcloud-aws
+  cluster/provider/kind-aws:
+    description: A kind cluster shaped like EKS (the eks module), as a cluster-providers provider
     source: https://github.com/localcloud-io/localcloud-aws

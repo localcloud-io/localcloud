@@ -45,6 +45,37 @@ notarize:
         key: "{{.Env.MACOS_NOTARY_KEY}}"
         wait: true
 
+# The localcloud formula in localcloud-io/homebrew-tap, with bottles for
+# macOS and linux: `brew install localcloud-io/tap/localcloud` (or
+# localcloud-io/tap/localaws, the tap's alias). homebrew_bottles comes from
+# blairham/goreleaser, which go-release.yml runs by default; official
+# GoReleaser rejects this key. HOMEBREW_TAP_TOKEN is the short-lived token
+# go-release.yml mints from the org's release app for localcloud-io/homebrew-tap
+# alone (release.yml's tap-owner), not a stored secret.
+homebrew_bottles:
+  - name: localcloud
+    ids:
+      - localcloud
+    repository:
+      owner: localcloud-io
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    homepage: https://github.com/localcloud-io/localcloud
+    description: Clouds on your machine, served as cloud packs (localaws is AWS)
+    license: Apache-2.0
+    # A prerelease does not move the formula.
+    skip_upload: auto
+    # localaws is localcloud with the AWS pack chosen (by argv[0]).
+    # bottles.files puts the link in the bottle and the source build alike.
+    bottles:
+      github_packages: localcloud-io/localcloud
+      files:
+        - dst: bin/localaws
+          link: localcloud
+    test: |
+      system "#{bin}/localcloud", "version"
+      assert_match "localaws", shell_output("#{bin}/localaws version")
+
 # The tarball a Homebrew formula's `url` points at, for building from source.
 source:
   enabled: true

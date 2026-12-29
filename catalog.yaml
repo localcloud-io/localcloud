@@ -1,0 +1,16 @@
+# The hand-kept part of localcloud's plugin index: which cloud packs exist,
+# what they are, and which versions are yanked or deprecated, with the
+# reason. The index workflow (.github/workflows/index.yml) reads every
+# version's digest and platforms from the registry and merges this in, then
+# pushes ghcr.io/localcloud-io/registry-index:latest, signed as that
+# workflow on main: the one identity localcloud trusts for its index. A yank
+# or deprecation always needs a reason: localcloud prints it.
+#
+#   yanked:
+#     0.0.1: installs the wrong image
+#   deprecated:
+#     0.0.0: use 0.1
+plugins:
+  cloud/aws/pack:
+    description: AWS services on one port, in memory (the gateway on kind, a cluster or Docker)
+    source: https://github.com/localcloud-io/localcloud-aws

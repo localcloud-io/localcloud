@@ -26,23 +26,31 @@ each cloud's behavior in a pack that releases on its own and is held to one cont
 
 Pre-release.
 
+- **The CLI**: `start`, `stop`, `status`, `logs`, `reset`, `env`, `services`, `enable`, `disable`, `console`,
+  `init`, `update`, `plugin`, on a kind cluster it makes (the default) or on docker; `localaws` is the same
+  binary with the AWS pack chosen, and reads localaws's old configuration.
 - **The pack contract** ([`pack/`](pack/README.md)): the `Pack` interface, one plugin family per cloud, the gRPC
   wire protocol, and a conformance suite that runs in process and dialed and is proven against nine broken packs.
-- Next: the CLI: `start`, `stop`, `status`, `logs`, `reset`, `env`, `services`, `enable`, `disable`, plus
-  `localaws` as an alias for the AWS pack.
+- **AWS**, the first pack ([localcloud-aws](https://github.com/localcloud-io/localcloud-aws)), passes it.
 
 ## Quick start
 
 ```sh
-go install github.com/localcloud-io/localcloud/cmd/localcloud@latest
-localcloud version
+brew install localcloud-io/tap/localcloud
+localaws start
+eval "$(localaws env)"
+aws s3 mb s3://my-bucket
+localaws stop
 ```
+
+[docs/getting-started.md](docs/getting-started.md) walks through it.
 
 ## How it runs
 
-The CLI brings up a cluster or a docker session through the shared cluster-providers runtime, downloads the
-cloud's pack (a plugin verified by signature and pinned in `localcloud.lock`), and hands the pack that session
-to install its services on. See [docs/architecture/overview.md](docs/architecture/overview.md).
+The CLI brings up a kind cluster or a docker session through cluster-providers, downloads the cloud's pack (a
+plugin verified by signature, pinned in `localcloud.lock`, and listed in the index this repository's
+`index.yml` signs), and hands the pack that session to install its services on. See
+[docs/architecture/overview.md](docs/architecture/overview.md).
 
 ## Documentation
 
@@ -50,13 +58,16 @@ Start with [docs/README.md](docs/README.md).
 
 ### Known gaps
 
-- No commands beyond `version` yet.
+- Runtimes are kind and docker; an existing cluster is not offered yet.
+- A kind cluster's ports are fixed when it is made: a cloud configured later is reachable on it only after
+  `stop` deletes it and `start` makes it again.
 - The contract is v0 until a second cloud's pack passes conformance.
 
 ## Tests
 
 ```sh
 make test   # go test -race in every module; no cloud account, no network
+test/e2e/aws.sh <localcloud> <aws pack> <gateway image> [port]   # the real thing on docker (CI's E2E job)
 ```
 
 ## Contributing

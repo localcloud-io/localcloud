@@ -1,0 +1,15 @@
+name: Feature request
+description: Something localcloud or the pack contract should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What are you trying to do?
+      description: The workflow, and where localcloud or a pack gets in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like instead?

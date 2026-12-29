@@ -1,0 +1,36 @@
+name: Bug report
+description: localcloud, or a cloud pack through it, did something it should not
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. If localcloud can be made to reach a real cloud
+        endpoint, run code, or read files outside its own state, report it
+        privately instead (Security, Report a vulnerability).
+
+        Never paste real cloud credentials.
+  - type: input
+    id: version
+    attributes:
+      label: localcloud version or commit
+      description: The output of `localcloud version`, and the pack's version from `localcloud status`.
+    validations:
+      required: true
+  - type: input
+    id: runtime
+    attributes:
+      label: Runtime
+      description: kind or docker, and the OS.
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you run, what happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: From `localcloud logs`.
+      render: text

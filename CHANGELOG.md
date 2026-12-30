@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/localcloud-io/localcloud/compare/v0.1.0...v0.1.1) (2026-12-30)
+
+
+### Fixed
+
+* **ci:** retry the index build when GHCR says not found ([#16](https://github.com/localcloud-io/localcloud/issues/16)) ([d4f6200](https://github.com/localcloud-io/localcloud/commit/d4f6200b9a25a02b1672b44ae434822a7c0b8b55)), closes [#15](https://github.com/localcloud-io/localcloud/issues/15)
+
 ## [0.1.0](https://github.com/localcloud-io/localcloud/compare/v0.0.0...v0.1.0) (2026-12-29)
 
 

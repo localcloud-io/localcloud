@@ -52,10 +52,31 @@ jobs:
       # is this workflow's, not localcloud-io/plugin-registry's (the tool's
       # default), so -identity is internal/packs.IndexWorkflow: keep the two
       # the same.
+      #
+      # GHCR can answer "not found" for a manifest that exists: one a pack
+      # pushed minutes ago, or the index manifest this build has just pushed
+      # and is tagging (#15). Such a failure is tried again, with a growing
+      # wait. That is safe: the build pushes nothing until it has read every
+      # version, and a manifest pushed but left untagged is never read. Any
+      # other failure (a moved digest above all) fails at once.
       - name: Build, push and sign
         env:
           GITHUB_TOKEN: ${{ github.token }}
           IDENTITY: ^https://github\.com/localcloud-io/localcloud/\.github/workflows/index\.yml@refs/heads/main$
-        run: >-
-          go tool plugin-registry index build -namespace=localcloud-io
-          -catalog=catalog.yaml -identity="$IDENTITY" -push
+        run: |
+          set -uo pipefail
+          err="$RUNNER_TEMP/index.err"
+          for attempt in 1 2 3 4; do
+            status=0
+            go tool plugin-registry index build -namespace=localcloud-io \
+              -catalog=catalog.yaml -identity="$IDENTITY" -push 2>"$err" || status=$?
+            cat "$err" >&2
+            if [ "$status" = 0 ]; then
+              exit 0
+            fi
+            if [ "$attempt" = 4 ] || ! grep -q 'not found' "$err"; then
+              exit 1
+            fi
+            echo "::warning::index build attempt $attempt: GHCR said not found; trying again in $((attempt * 60))s"
+            sleep $((attempt * 60))
+          done
